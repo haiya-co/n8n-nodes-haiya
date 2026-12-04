@@ -1,0 +1,58 @@
+{
+	"name": "n8n-nodes-haiya",
+	"version": "0.1.0",
+	"description": "n8n nodes for Haiya: start workflows from leads, payments, orders and forms, and send WhatsApp messages",
+	"license": "MIT",
+	"homepage": "https://haiya.co/integrations/n8n/",
+	"keywords": [
+		"n8n-community-node-package",
+		"whatsapp",
+		"haiya"
+	],
+	"author": {
+		"name": "Edward Mwangi",
+		"email": "support@haiya.co"
+	},
+	"repository": {
+		"type": "git",
+		"url": "git+https://github.com/haiya-co/n8n-nodes-haiya.git"
+	},
+	"bugs": {
+		"url": "https://github.com/haiya-co/n8n-nodes-haiya/issues"
+	},
+	"scripts": {
+		"build": "n8n-node build",
+		"build:watch": "tsc --watch",
+		"dev": "n8n-node dev",
+		"lint": "n8n-node lint",
+		"lint:fix": "n8n-node lint --fix",
+		"test": "vitest run",
+		"release": "n8n-node release",
+		"prepublishOnly": "n8n-node prerelease"
+	},
+	"files": [
+		"dist",
+		"!dist/tsconfig.tsbuildinfo"
+	],
+	"n8n": {
+		"n8nNodesApiVersion": 1,
+		"strict": true,
+		"credentials": [
+			"dist/credentials/HaiyaApi.credentials.js"
+		],
+		"nodes": [
+			"dist/nodes/Haiya/HaiyaTrigger.node.js"
+		]
+	},
+	"devDependencies": {
+		"@n8n/node-cli": "1.4.3",
+		"eslint": "9.32.0",
+		"prettier": "3.6.2",
+		"release-it": "^21.1.0",
+		"typescript": "5.9.2",
+		"vitest": "^5.1.2"
+	},
+	"peerDependencies": {
+		"n8n-workflow": "*"
+	}
+}

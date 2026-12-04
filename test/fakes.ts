@@ -1,0 +1,77 @@
+import type { IDataObject, IHttpRequestOptions, INode } from 'n8n-workflow';
+
+export const API_KEY = 'hy_live_made_up_for_tests';
+
+export const NODE: INode = {
+	id: '1',
+	name: 'Haiya Trigger',
+	type: 'n8n-nodes-haiya.haiyaTrigger',
+	typeVersion: 1,
+	position: [0, 0],
+	parameters: {},
+};
+
+export interface Answer {
+	status: number;
+	body?: unknown;
+}
+
+/**
+ * n8n's `httpRequestWithAuthentication`, answering from a list. Like the real one, a refusal
+ * rejects with an error that carries the request, key included, unless the caller asked for
+ * the status.
+ */
+export function fakeHttp(answers: Array<Answer | Error>) {
+	const requests: IHttpRequestOptions[] = [];
+	const httpRequestWithAuthentication = async function (
+		this: unknown,
+		credential: string,
+		options: IHttpRequestOptions,
+	) {
+		if (credential !== 'haiyaApi') throw new Error(`unexpected credential ${credential}`);
+		requests.push(options);
+		const answer = answers.shift();
+		if (!answer) throw new Error(`unexpected request ${options.method} ${options.url}`);
+		const config = { headers: { Authorization: `Bearer ${API_KEY}` } };
+		if (answer instanceof Error) throw Object.assign(answer, { config });
+		if (answer.status >= 300 && !options.ignoreHttpStatusErrors) {
+			throw Object.assign(new Error(`Request failed with status code ${answer.status}`), {
+				config,
+				response: { status: answer.status, data: answer.body },
+			});
+		}
+		const body = answer.body ?? '';
+		return options.returnFullResponse ? { statusCode: answer.status, headers: {}, body } : body;
+	};
+	return { requests, httpRequestWithAuthentication };
+}
+
+/** The members every n8n context has and these nodes use. */
+export function baseContext(answers: Array<Answer | Error>, baseUrl = 'https://api.haiya.co') {
+	const http = fakeHttp(answers);
+	return {
+		requests: http.requests,
+		context: {
+			getNode: () => NODE,
+			getCredentials: async () => ({ apiKey: API_KEY, baseUrl }),
+			helpers: { httpRequestWithAuthentication: http.httpRequestWithAuthentication },
+		},
+	};
+}
+
+/** A JSON:API refusal, as /connect/v1 answers it. */
+export function refusal(status: number, code: string, detail: string): Answer {
+	return { status, body: { errors: [{ status: String(status), code, title: 'Refused', detail }] } };
+}
+
+/** A subscription, as /connect/v1 answers it. */
+export function subscription(
+	id: string,
+	attributes: IDataObject,
+	signingKey?: string,
+): IDataObject {
+	return {
+		data: { type: 'business-event-subscriptions', id, attributes },
+		...(signingKey ? { meta: { signingKey } } : {}),
+	};
+}
