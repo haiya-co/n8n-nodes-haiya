@@ -36,7 +36,11 @@ export function asText(value: unknown): string {
  * of somebody else, 2547225550460.
  */
 function phoneFrom(value: unknown): string {
-	const text = asText(value).trim();
+	// Without what comes after the last digit, so that "254722555046.0." is judged like the same
+	// text without its last dot.
+	const text = asText(value)
+		.trim()
+		.replace(/[\s().-]+$/, '');
 	if (!text) throw new Error('This item has no phone number to send to.');
 
 	const wrong = new Error(
@@ -44,13 +48,14 @@ function phoneFrom(value: unknown): string {
 	);
 	if (typeof value === 'number' && !(Number.isSafeInteger(value) && value > 0)) throw wrong;
 
-	const bare = text.replace(/[\s()-]/g, '');
-	if (!/^\+?[\d.]*\.\d+$/.test(bare)) return text; // No dot to judge. Haiya checks the rest.
-	const groups = bare.replace(/^(\+|00)/, '').split('.');
+	const bare = text.replace(/[\s()-]/g, '').replace(/^[+.]*(00)?\.*/, '');
+	if (!/^[\d.]*\.\d+$/.test(bare)) return text; // No dot to judge. Haiya checks the rest.
+	const groups = bare.split(/\.+/);
 	const last = groups[groups.length - 1];
 	const oneDot = groups.length === 2;
-	// Ten digits before the first dot are a full number, so that dot is a decimal point.
-	const grouped = groups[0].length < 10 && last.length >= (oneDot ? 3 : 2);
+	// Ten digits are a full number, so a dot after them is a decimal point.
+	const grouped =
+		groups.slice(0, -1).every(({ length }) => length < 10) && last.length >= (oneDot ? 3 : 2);
 	const zeroDecimals = oneDot && /^0+$/.test(last);
 	// Both: a short number with decimals, or a longer one that ends in 000. Neither: a fraction.
 	if (grouped === zeroDecimals) throw wrong;
