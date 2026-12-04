@@ -1,0 +1,125 @@
+{
+	"name": "Haiya: thank a customer for a payment",
+	"nodes": [
+		{
+			"id": "0b6f1c52-6a0e-4a3b-9b1d-3c5a7e2f4d10",
+			"name": "Read me first",
+			"type": "n8n-nodes-base.stickyNote",
+			"typeVersion": 1,
+			"position": [0, 0],
+			"parameters": {
+				"width": 840,
+				"height": 260,
+				"content": "## Thank a customer for a payment\n\nWhen a payment is received in Haiya, this workflow sends the customer a WhatsApp template.\n\n**Change these before you publish it**\n\n1. **Payment received** and **Send the thank-you**: choose your Haiya API credential. Its key must have \"Receive business events\" ticked.\n2. **Send the thank-you**: choose your number in From Number.\n3. **Send the thank-you**: `payment_thank_you|en` is a placeholder. Choose an approved template of your own.\n4. **Send the thank-you**: make Body Values match your template. The two here fit this text: *Thank you. We have received {{1}} for {{2}}.* The first is the amount, the second is the payment's reference."
+			}
+		},
+		{
+			"id": "5d9a3e17-21c4-4f7e-8a66-b0e4c2d71f38",
+			"name": "Payment received",
+			"type": "n8n-nodes-haiya.haiyaTrigger",
+			"typeVersion": 1,
+			"position": [0, 320],
+			"parameters": {
+				"events": ["payment.received"]
+			}
+		},
+		{
+			"id": "8e2b7f40-93d5-4c1a-a7f2-6d1c0b9e5a24",
+			"name": "Skip repeated events",
+			"type": "n8n-nodes-base.removeDuplicates",
+			"typeVersion": 2,
+			"position": [220, 320],
+			"parameters": {
+				"operation": "removeItemsSeenInPreviousExecutions",
+				"dedupeValue": "={{ $json.id }}",
+				"options": {}
+			},
+			"notesInFlow": true,
+			"notes": "Haiya can send an event twice"
+		},
+		{
+			"id": "c41d6a95-0e7b-4b28-bd53-f29a8c3e7160",
+			"name": "Only with a customer",
+			"type": "n8n-nodes-base.filter",
+			"typeVersion": 2.2,
+			"position": [440, 320],
+			"parameters": {
+				"conditions": {
+					"options": {
+						"caseSensitive": true,
+						"leftValue": "",
+						"typeValidation": "strict",
+						"version": 2
+					},
+					"conditions": [
+						{
+							"id": "f7083b2c-5e19-4d6a-9c84-1a2e6d0b7f53",
+							"leftValue": "={{ $json.data.personId }}",
+							"rightValue": "",
+							"operator": {
+								"type": "string",
+								"operation": "notEmpty",
+								"singleValue": true
+							}
+						}
+					],
+					"combinator": "and"
+				},
+				"options": {}
+			},
+			"notesInFlow": true,
+			"notes": "A test from Haiya has none"
+		},
+		{
+			"id": "2a7c9e08-b3f6-4815-8d0e-95b4f1c6a3d7",
+			"name": "Send the thank-you",
+			"type": "n8n-nodes-haiya.haiya",
+			"typeVersion": 1,
+			"position": [660, 320],
+			"parameters": {
+				"resource": "message",
+				"operation": "sendTemplate",
+				"fromNumber": {
+					"__rl": true,
+					"mode": "list",
+					"value": ""
+				},
+				"sendTo": "customer",
+				"to": "={{ $json.data.personId }}",
+				"template": {
+					"__rl": true,
+					"mode": "id",
+					"value": "payment_thank_you|en"
+				},
+				"bodyValues": {
+					"values": [
+						{
+							"value": "={{ $json.data.currency }} {{ ($json.data.amountMinor / 100).toFixed(2) }}"
+						},
+						{
+							"value": "={{ $json.data.reference }}"
+						}
+					]
+				},
+				"header": {},
+				"urlButton": {},
+				"options": {}
+			}
+		}
+	],
+	"connections": {
+		"Payment received": {
+			"main": [[{ "node": "Skip repeated events", "type": "main", "index": 0 }]]
+		},
+		"Skip repeated events": {
+			"main": [[{ "node": "Only with a customer", "type": "main", "index": 0 }]]
+		},
+		"Only with a customer": {
+			"main": [[{ "node": "Send the thank-you", "type": "main", "index": 0 }]]
+		}
+	},
+	"settings": {
+		"executionOrder": "v1"
+	},
+	"pinData": {}
+}
