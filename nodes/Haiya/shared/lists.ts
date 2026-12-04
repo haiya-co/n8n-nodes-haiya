@@ -43,7 +43,7 @@ export async function readNumbers(this: Context): Promise<WhatsAppNumber[]> {
 export function phoneNumberIdFrom(node: INode, value: unknown): string {
 	const id = asText(value).trim();
 	if (id) return id;
-	throw new NodeOperationError(node, 'Choose a number in From Number first.', {
+	throw new NodeOperationError(node, "Choose a number in 'From Number' first.", {
 		description:
 			'An expression there must give a phone number ID. If it needs data from earlier nodes, run those first.',
 	});
@@ -73,7 +73,7 @@ export function wabaIdOf(node: INode, numbers: WhatsAppNumber[], phoneNumberId: 
 		throw new NodeOperationError(
 			node,
 			`Your Haiya workspace has no WhatsApp number with the ID ${phoneNumberId}.`,
-			{ description: 'Choose the number from the list in From Number.' },
+			{ description: "Choose the number from the list in 'From Number'." },
 		);
 	}
 	if (!number.wabaId) {

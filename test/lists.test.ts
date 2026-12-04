@@ -9,7 +9,7 @@ const BRANCH = {
 	...SHOP,
 	phoneNumberId: '106540352242933',
 	wabaId: '102290129340399',
-	displayPhoneNumber: '+221770000002',
+	displayPhoneNumber: '+221770000000',
 	name: 'Baobab Dakar',
 };
 const PAUSED = { ...SHOP, phoneNumberId: '106540352242944', name: 'Old shop', active: false };
@@ -35,8 +35,8 @@ describe('searchNumbers', () => {
 		const { context, requests } = editor([connection(SHOP, PAUSED, BRANCH)]);
 		expect(await searchNumbers.call(context)).toEqual({
 			results: [
-				{ name: 'Baobab Books (+254700000001)', value: '106540352242922' },
-				{ name: 'Baobab Dakar (+221770000002)', value: '106540352242933' },
+				{ name: 'Baobab Books (+254700000000)', value: '106540352242922' },
+				{ name: 'Baobab Dakar (+221770000000)', value: '106540352242933' },
 			],
 		});
 		expect(requests[0]).toMatchObject({
@@ -45,7 +45,7 @@ describe('searchNumbers', () => {
 		});
 	});
 
-	it.each(['dakar', '+221 77', ' 770000002 '])('finds a number by %j', async (filter) => {
+	it.each(['dakar', '+221 77', ' 770000000 '])('finds a number by %j', async (filter) => {
 		const { context } = editor([connection(SHOP, BRANCH)]);
 		const { results } = await searchNumbers.call(context, filter);
 		expect(results.map(({ value }) => value)).toEqual(['106540352242933']);
@@ -117,7 +117,7 @@ describe('searchTemplates', () => {
 		const { context, requests } = editor([]);
 		Object.assign(context, { getNodeParameter: () => value });
 		await expect(searchTemplates.call(context)).rejects.toThrow(
-			'Choose a number in From Number first.',
+			"Choose a number in 'From Number' first.",
 		);
 		expect(requests).toEqual([]);
 	});
@@ -129,7 +129,7 @@ describe('searchTemplates', () => {
 		};
 		Object.assign(context, { getNodeParameter });
 		await expect(searchTemplates.call(context)).rejects.toThrow(
-			'Choose a number in From Number first.',
+			"Choose a number in 'From Number' first.",
 		);
 	});
 

@@ -1,5 +1,10 @@
 import { createHmac } from 'node:crypto';
-import type { IDataObject, IHookFunctions, IWebhookFunctions } from 'n8n-workflow';
+import type {
+	IDataObject,
+	IHookFunctions,
+	IWebhookFunctions,
+	WorkflowActivateMode,
+} from 'n8n-workflow';
 import { NodeApiError, ObservableObject } from 'n8n-workflow';
 import { describe, expect, it } from 'vitest';
 
@@ -28,6 +33,8 @@ interface HookSetup {
 	answers?: Array<Answer | Error>;
 	workflowName?: string;
 	events?: string[];
+	activation?: WorkflowActivateMode;
+	baseUrl?: string;
 }
 
 function hook({
@@ -36,8 +43,10 @@ function hook({
 	answers = [],
 	workflowName = 'Thank you',
 	events = EVENTS,
+	activation = 'activate',
+	baseUrl,
 }: HookSetup) {
-	const { requests, context } = baseContext(answers);
+	const { requests, context } = baseContext(answers, baseUrl);
 	// n8n saves static data only when this object notices a change.
 	const staticData = ObservableObject.create(
 		stored ? { subscriptions: stored } : {},
@@ -49,6 +58,7 @@ function hook({
 		context: {
 			...context,
 			getNodeWebhookUrl: () => url,
+			getActivationMode: () => activation,
 			getNodeParameter: () => events,
 			getWorkflow: () => ({ id: 'w1', name: workflowName, active: true }),
 			getWorkflowStaticData: () => staticData,
@@ -196,6 +206,50 @@ describe('create', () => {
 		expect(name).not.toMatch(/[\uD800-\uDBFF]$/); // half an emoji
 	});
 
+	it.each([
+		['Thank you', 'n8n: Thank you (test)'],
+		['x'.repeat(80), `n8n: ${'x'.repeat(48)} (test)`],
+		['x'.repeat(48), `n8n: ${'x'.repeat(48)} (test)`],
+		[`${'x'.repeat(47)}🎉🎉`, `n8n: ${'x'.repeat(47)}🎉 (test)`],
+		[`${'x'.repeat(47)} more`, `n8n: ${'x'.repeat(47)} (test)`],
+	])('names the destination of a test run, whatever its URL: %j', async (workflowName, name) => {
+		const { context, requests } = hook({
+			// N8N_ENDPOINT_WEBHOOK_TEST can give the path another name.
+			url: 'https://n8n.example.com/try/6f1c/webhook',
+			activation: 'manual',
+			workflowName,
+			answers: [{ status: 201, body: subscription('s', {}, 'k') }],
+		});
+		await create.call(context);
+		expect(requests[0].body).toMatchObject({ data: { attributes: { name } } });
+		expect([...name].length).toBeLessThanOrEqual(60);
+	});
+
+	it.each(['init', 'create', 'update', 'activate', 'leadershipChange'] as const)(
+		'does not call a published workflow a test (%s)',
+		async (activation) => {
+			const { context, requests } = hook({
+				activation,
+				answers: [{ status: 201, body: subscription('s', {}, 'k') }],
+			});
+			await create.call(context);
+			expect(requests[0].body).toMatchObject({
+				data: { attributes: { name: 'n8n: Thank you' } },
+			});
+		},
+	);
+
+	it('says what is wrong with the base URL, and sends nothing', async () => {
+		const { context, requests } = hook({
+			stored: { [LIVE]: LIVE_ENTRY },
+			baseUrl: 'http://api.haiya.co',
+		});
+		for (const method of [create, checkExists, remove]) {
+			await expect(method.call(context)).rejects.toThrow('must start with https://');
+		}
+		expect(requests).toEqual([]);
+	});
+
 	it("shows Haiya's refusal and keeps nothing", async () => {
 		const { context, staticData } = hook({
 			answers: [refusal(403, 'events_not_allowed', "This API key can't receive business events.")],
@@ -270,7 +324,7 @@ describe('webhook', () => {
 		event: 'form.completed',
 		occurredAt: '2026-12-04T09:00:00Z',
 		workspaceId: 'ws_1',
-		data: { formId: 'f1', answers: { drink: 'Café ☕' }, phone: '+254*****8118' },
+		data: { formId: 'f1', answers: { drink: 'Café ☕' }, phone: '+254*****0000' },
 	};
 	const RAW = Buffer.from(JSON.stringify(EVENT));
 	const sign = (key: string) => `sha256=${createHmac('sha256', key).update(RAW).digest('hex')}`;

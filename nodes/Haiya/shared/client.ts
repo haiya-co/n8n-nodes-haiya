@@ -7,10 +7,13 @@ import type {
 	INode,
 	JsonObject,
 } from 'n8n-workflow';
-import { NodeApiError } from 'n8n-workflow';
+import { NodeApiError, NodeOperationError } from 'n8n-workflow';
 
 /** The version in Haiya's /whatsapp paths. */
 export const GRAPH_VERSION = 'v27.0';
+
+/** Where plain http is safe: a server on this machine, for a self-hosted test setup. */
+const HTTP_HOSTS = ['localhost', '127.0.0.1', '[::1]', 'host.docker.internal'];
 
 type Context = IExecuteFunctions | IHookFunctions | ILoadOptionsFunctions;
 
@@ -29,8 +32,38 @@ interface Refusal {
 /** For an answer that is not Haiya's, such as a web page: the base URL is probably wrong. */
 export function notHaiyaError(node: INode): NodeApiError {
 	const message =
-		'This address did not answer like the Haiya API. Check the base URL in your Haiya credential.';
+		"This address did not answer like the Haiya API. Check the 'Base URL' in your Haiya credential.";
 	return new NodeApiError(node, {}, { message });
+}
+
+/**
+ * The credential's base URL, without a slash at the end. The credential test has the same rule, in
+ * `HaiyaApi.credentials.ts`. A wrong value is never shown: it can hold a password.
+ */
+function baseUrlFrom(node: INode, value: unknown): string {
+	const wrong = (sentence: string) =>
+		new NodeOperationError(node, `The 'Base URL' in your Haiya credential ${sentence}`);
+	const typed = String(value ?? '').trim();
+	if (!typed) throw wrong('is empty. It is usually https://api.haiya.co.');
+	if (!/^https?:\/\//i.test(typed)) {
+		throw wrong('must start with https://, for example https://api.haiya.co.');
+	}
+	let url: URL | undefined;
+	try {
+		// URL would drop a line break and turn a backslash into a slash.
+		url = /[\s\\]/.test(typed) ? undefined : new URL(typed);
+	} catch {
+		url = undefined;
+	}
+	if (!url) throw wrong('is not a web address. It is usually https://api.haiya.co.');
+	if (url.username || url.password) {
+		throw wrong('must not have a user name or password in it. Your API key is enough.');
+	}
+	if (/[?#]/.test(typed)) throw wrong('must not have a ? or # in it.');
+	if (url.protocol === 'http:' && !HTTP_HOSTS.includes(url.hostname)) {
+		throw wrong('must start with https://. With http, others on the way could read your API key.');
+	}
+	return `${url.origin}${url.pathname}`.replace(/\/+$/, '');
 }
 
 /** Whether Haiya itself said there is no such thing. Another server's 404 does not count. */
@@ -59,14 +92,15 @@ export async function haiyaResponse(
 	path: string,
 	options: RequestOptions = {},
 ): Promise<{ statusCode: number; body: IDataObject }> {
-	const { baseUrl } = await this.getCredentials<{ baseUrl: string }>('haiyaApi');
+	const credential = await this.getCredentials<{ baseUrl: string }>('haiyaApi');
+	const baseUrl = baseUrlFrom(this.getNode(), credential.baseUrl);
 	const mediaType = path.startsWith('/connect/') ? 'application/vnd.api+json' : 'application/json';
 
 	let response: { statusCode: number; body: unknown };
 	try {
 		response = (await this.helpers.httpRequestWithAuthentication.call(this, 'haiyaApi', {
 			method,
-			url: `${baseUrl.trim().replace(/\/+$/, '')}${path}`,
+			url: `${baseUrl}${path}`,
 			headers: { Accept: mediaType, 'Content-Type': mediaType, ...options.headers },
 			qs: options.qs,
 			body: options.body,

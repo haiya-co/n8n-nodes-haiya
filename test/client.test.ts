@@ -1,5 +1,5 @@
 import type { IHookFunctions } from 'n8n-workflow';
-import { NodeApiError } from 'n8n-workflow';
+import { NodeApiError, NodeOperationError } from 'n8n-workflow';
 import { describe, expect, it } from 'vitest';
 
 import { GRAPH_VERSION, haiyaRequest } from '../nodes/Haiya/shared/client';
@@ -42,6 +42,57 @@ describe('haiyaRequest', () => {
 		const { requests, context } = setup([{ status: 200, body: { data: {} } }], baseUrl);
 		await haiyaRequest.call(context, 'GET', '/connect/v1/me');
 		expect(requests[0].url).toBe('https://api.haiya.co/connect/v1/me');
+	});
+
+	it.each([
+		['https://api.haiya.co/gateway/', 'https://api.haiya.co/gateway'],
+		['HTTPS://API.haiya.co', 'https://api.haiya.co'],
+		['https://api.haiya.co:8443', 'https://api.haiya.co:8443'],
+		['http://localhost:8080', 'http://localhost:8080'],
+		['http://127.0.0.1:8080/dev', 'http://127.0.0.1:8080/dev'],
+		['http://[::1]:8080', 'http://[::1]:8080'],
+		['http://host.docker.internal:8080/', 'http://host.docker.internal:8080'],
+	])('accepts the base URL %j', async (baseUrl, expected) => {
+		const { requests, context } = setup([{ status: 200, body: { data: {} } }], baseUrl);
+		await haiyaRequest.call(context, 'GET', '/connect/v1/me');
+		expect(requests[0].url).toBe(`${expected}/connect/v1/me`);
+	});
+
+	it.each([
+		['', 'is empty. It is usually https://api.haiya.co.'],
+		['api.haiya.co', 'must start with https://, for example https://api.haiya.co.'],
+		['localhost:8080', 'must start with https://, for example https://api.haiya.co.'],
+		['ftp://api.haiya.co', 'must start with https://, for example https://api.haiya.co.'],
+		[
+			'http://api.haiya.co',
+			'must start with https://. With http, others on the way could read your API key.',
+		],
+		[
+			'http://localhost.example.com',
+			'must start with https://. With http, others on the way could read your API key.',
+		],
+		[
+			'http://localhost@example.com',
+			'must not have a user name or password in it. Your API key is enough.',
+		],
+		['https://', 'is not a web address. It is usually https://api.haiya.co.'],
+		['https://api.hai\nya.co', 'is not a web address. It is usually https://api.haiya.co.'],
+		['http://localhost\\@example.com', 'is not a web address. It is usually https://api.haiya.co.'],
+		['https://api haiya', 'is not a web address. It is usually https://api.haiya.co.'],
+		['https://api.haiya.co?key=1', 'must not have a ? or # in it.'],
+		['https://api.haiya.co/?', 'must not have a ? or # in it.'],
+		['https://api.haiya.co/#top', 'must not have a ? or # in it.'],
+		[
+			'https://amina:made-up-secret@api.haiya.co',
+			'must not have a user name or password in it. Your API key is enough.',
+		],
+	])('refuses the base URL %j and sends nothing', async (baseUrl, sentence) => {
+		const { requests, context } = setup([], baseUrl);
+		const error = await haiyaRequest.call(context, 'GET', '/connect/v1/me').catch((e) => e);
+		expect(error).toBeInstanceOf(NodeOperationError);
+		expect(error.message).toBe(`The 'Base URL' in your Haiya credential ${sentence}`);
+		expect(allText(error)).not.toContain('made-up-secret');
+		expect(requests).toEqual([]);
 	});
 
 	it('sends the method, body, query and headers, and returns the answer', async () => {

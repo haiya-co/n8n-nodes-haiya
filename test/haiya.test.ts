@@ -4,6 +4,7 @@ import type {
 	IGetNodeParameterOptions,
 	INodeExecutionData,
 	INodeParameters,
+	INodePropertyOptions,
 } from 'n8n-workflow';
 import { NodeApiError, NodeHelpers, NodeOperationError } from 'n8n-workflow';
 import { describe, expect, it } from 'vitest';
@@ -18,7 +19,7 @@ const CUSTOMER_ID = '01jq8z4m6t2v9x3c5b7n8k1h0d';
 const WINDOW_CLOSED =
 	'Message failed to send because more than 24 hours have passed since the customer last replied to this number. Send a template instead.';
 const FROM = { fromNumber: { __rl: true, mode: 'list', value: '106540352242922' } };
-const TEXT = { ...FROM, operation: 'sendText', to: '254722555046', text: 'Asante!' };
+const TEXT = { ...FROM, operation: 'sendText', to: '254700000000', text: 'Asante!' };
 const GET_MANY = { ...FROM, resource: 'template', operation: 'getAll' };
 
 const haiya = new Haiya();
@@ -151,7 +152,7 @@ describe('sending', () => {
 		const { requests } = await output(
 			{
 				...FROM,
-				to: '254722555046',
+				to: '254700000000',
 				template: { __rl: true, mode: 'id', value: 'thank_you|en' },
 			},
 			[sent('m1')],
@@ -163,12 +164,12 @@ describe('sending', () => {
 	});
 
 	it('sends a text, to a phone number that came as a number', async () => {
-		const { requests } = await output({ ...TEXT, to: 254722555046 }, [sent('m1')]);
+		const { requests } = await output({ ...TEXT, to: 254700000000 }, [sent('m1')]);
 		expect(requests[0]).toMatchObject({ method: 'POST', url: MESSAGES });
 		expect(requests[0].body).toEqual({
 			messaging_product: 'whatsapp',
 			recipient_type: 'individual',
-			to: '254722555046',
+			to: '254700000000',
 			type: 'text',
 			text: { body: 'Asante!', preview_url: false },
 		});
@@ -184,7 +185,7 @@ describe('sending', () => {
 			{
 				...FROM,
 				operation: 'sendMedia',
-				to: '254722555046',
+				to: '254700000000',
 				mediaType: 'document',
 				link: ' https://example.com/invoice.pdf ',
 				caption: 'October',
@@ -208,7 +209,7 @@ describe('sending', () => {
 			{
 				...FROM,
 				operation: 'sendMedia',
-				to: '254722555046',
+				to: '254700000000',
 				mediaType: 'audio',
 				link: 'https://example.com/note.mp3',
 			},
@@ -251,7 +252,7 @@ describe('a value that would go wrong unseen', () => {
 	const template = { __rl: true, mode: 'list', value: 'thank_you|en' };
 	const button = (position: unknown) => ({
 		...FROM,
-		to: '254722555046',
+		to: '254700000000',
 		template,
 		urlButton: { button: { position, value: 'orders/1042' } },
 	});
@@ -272,7 +273,7 @@ describe('a value that would go wrong unseen', () => {
 
 	it('sends nothing to a phone number with decimals', async () => {
 		const { requests, error } = await failure(
-			[TEXT, { ...TEXT, to: 254722555046.5 }],
+			[TEXT, { ...TEXT, to: 254700000000.5 }],
 			[sent('m1')],
 		);
 		expect(error.message).toMatch(/^This is not a phone number/);
@@ -318,7 +319,7 @@ describe('when an item fails', () => {
 
 	it('names the format of a template that was typed wrong', async () => {
 		const template = { __rl: true, mode: 'id', value: 'thank_you' };
-		const { error } = await failure({ ...FROM, to: '254722555046', template }, []);
+		const { error } = await failure({ ...FROM, to: '254700000000', template }, []);
 		expect(error.message).toMatch(/name\|language/);
 	});
 
@@ -326,7 +327,7 @@ describe('when an item fails', () => {
 		const fromNumber = { __rl: true, mode: 'id', value };
 		for (const parameters of [TEXT, GET_MANY]) {
 			const { requests, error } = await failure({ ...parameters, fromNumber }, []);
-			expect(error.message).toBe('Choose a number in From Number first.');
+			expect(error.message).toBe("Choose a number in 'From Number' first.");
 			expect(error.context.itemIndex).toBe(0);
 			expect(requests).toEqual([]);
 		}
@@ -443,6 +444,14 @@ describe('Template → Get Many', () => {
 });
 
 describe('the node', () => {
+	it('names its actions without articles, as n8n does', () => {
+		const actions = haiya.description.properties
+			.filter(({ name }) => name === 'operation')
+			.flatMap(({ options }) => options as INodePropertyOptions[])
+			.map(({ action }) => action);
+		expect(actions).toEqual(['Send media', 'Send template', 'Send text', 'Get many templates']);
+	});
+
 	it('can be a tool of an AI agent', () => {
 		expect(haiya.description.usableAsTool).toBe(true);
 	});

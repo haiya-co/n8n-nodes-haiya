@@ -71,7 +71,7 @@ The node gives the event as Haiya sent it:
     "stage": "New",
     "ownerMemberId": null,
     "personId": "01jq8z4m6t2v9x3c5b7n8k1h0d",
-    "phone": "+254*****5046"
+    "phone": "+254*****0000"
   }
 }
 ```
@@ -83,6 +83,8 @@ The node gives the event as Haiya sent it:
 - **Signatures are checked for you.** Haiya signs each event. The node refuses one with a missing or wrong signature, and the workflow doesn't start.
 
 To try a published workflow, open **Settings > Integrations > Webhooks & events** in Haiya. Find the destination, which is named "n8n:" and then your workflow's name, and select **Send a test**. The workflow starts with sample data for the first event you chose. The sample has no customer, so it can't be used to send a message.
+
+A test run in the n8n editor has a destination of its own, whose name ends in "(test)". Haiya's own messages call a destination a "subscription".
 
 ## Haiya node
 
@@ -97,7 +99,7 @@ Every operation has **From Number**, your WhatsApp number in Haiya. Pick it from
 
 **Phone Number or Customer ID.** In Send To, choose how you name the customer:
 
-- **Phone Number**: the full number with the country code, such as `254722555046`. Use this for numbers from your own systems.
+- **Phone Number**: the full number with the country code, such as `254700000000`. Use this for numbers from your own systems.
 - **Customer ID**: the `personId` from a Haiya Trigger event. Use this to answer an event, because its phone number is masked.
 
 **The 24-hour rule.** WhatsApp allows text and media only within 24 hours of the customer's last message to you. After that, send a template.
@@ -128,7 +130,7 @@ To use it, copy the file's content and paste it onto an empty n8n canvas. Then, 
 
 ### Events can arrive twice
 
-Haiya delivers each event at least once. If n8n doesn't answer, or answers with an error, Haiya tries again for up to 7 days, so the same event can arrive twice. Where a repeat would matter, put n8n's [Remove Duplicates](https://docs.n8n.io/integrations/builtin/core-nodes/n8n-nodes-base.removeduplicates) node after the trigger. Set Operation to **Remove Items Processed in Previous Executions** and Value to Dedupe On to `{{ $json.id }}`. A repeated event has the same `id`.
+Haiya delivers each event at least once. If n8n doesn't answer, or answers with an error, Haiya tries again for up to 7 days, so the same event can arrive twice. Where a repeat would matter, put n8n's [Remove Duplicates](https://docs.n8n.io/integrations/builtin/core-nodes/n8n-nodes-base.removeduplicates) node after the trigger. Set Operation to **Remove Items Processed in Previous Executions** and Value to Dedupe On to `{{ $json.id }}`. A repeated event has the same `id`. The same step also drops a replayed event: one that somebody recorded and sent to your workflow again.
 
 n8n answers Haiya as soon as the event arrives. If the workflow fails after that, Haiya doesn't send the event again.
 

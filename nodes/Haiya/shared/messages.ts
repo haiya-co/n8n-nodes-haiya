@@ -32,19 +32,24 @@ export function asText(value: unknown): string {
 
 /**
  * A phone number as Haiya can read it. Haiya ignores spaces, dashes, brackets and dots, so they can
- * stay, but a decimal point must not: "254722555046.0" from a spreadsheet would become the number
- * of somebody else, 2547225550460.
+ * stay, but a decimal point must not: "254700000000.0" from a spreadsheet would become the number
+ * of somebody else, 2547000000000.
  */
 function phoneFrom(value: unknown): string {
-	// Without what comes after the last digit, so that "254722555046.0." is judged like the same
+	// Without what comes after the last digit, so that "254700000000.0." is judged like the same
 	// text without its last dot.
 	const text = asText(value)
 		.trim()
 		.replace(/[\s().-]+$/, '');
 	if (!text) throw new Error('This item has no phone number to send to.');
 
+	if (text.includes('*')) {
+		throw new Error(
+			"This phone number is masked. Set 'Send To' to 'Customer ID' and use the event's personId.",
+		);
+	}
 	const wrong = new Error(
-		'This is not a phone number: check the To field. Use the full number with the country code, for example 254722555046.',
+		"This is not a phone number: check the 'To' field. Use the full number with the country code, for example 254700000000.",
 	);
 	if (typeof value === 'number' && !(Number.isSafeInteger(value) && value > 0)) throw wrong;
 
@@ -78,12 +83,12 @@ export function recipientFrom(kind: 'phone' | 'customer', value: unknown): Recip
 export function idempotencyKeyFrom(value: unknown): string {
 	const typed = asText(value).trim();
 	if (/\p{Surrogate}/u.test(typed)) {
-		throw new Error('The Idempotency Key has a broken character. Use letters and digits.');
+		throw new Error("The 'Idempotency Key' has a broken character. Use letters and digits.");
 	}
 	const key = /^[\x20-\x7e]*$/.test(typed) ? typed : encodeURIComponent(typed);
 	if (key.length > KEY_MAX) {
 		throw new Error(
-			`The Idempotency Key is too long. It can have ${KEY_MAX} characters, and a letter outside plain English counts as 6 or more.`,
+			`The 'Idempotency Key' is too long. It can have ${KEY_MAX} characters, and a letter outside plain English counts as 6 or more.`,
 		);
 	}
 	return key;
@@ -96,7 +101,7 @@ export function templateFrom(value: unknown): { name: string; language: string }
 	const name = text.slice(0, Math.max(split, 0)).trim();
 	const language = text.slice(split + 1).trim();
 	if (name && language) return { name, language };
-	throw new Error('Write the template as name|language, for example order_update|en.');
+	throw new Error("Write the 'Template' as name|language, for example order_update|en.");
 }
 
 function message(recipient: Recipient, type: string, content: IDataObject): IDataObject {
@@ -140,7 +145,7 @@ export function templateBody(r: Recipient, t: Template): IDataObject {
 	if (t.urlButton) {
 		const { position, value } = t.urlButton;
 		if (!Number.isInteger(position) || position < 1 || position > 10) {
-			throw new Error('The Position of the URL button must be a whole number from 1 to 10.');
+			throw new Error("The 'Position' of the 'URL Button' must be a whole number from 1 to 10.");
 		}
 		components.push({
 			type: 'button',

@@ -143,15 +143,15 @@ export class Haiya implements INodeType {
 					{
 						name: 'Send Template',
 						value: 'sendTemplate',
-						action: 'Send a template',
+						action: 'Send template',
 						description: 'Send an approved WhatsApp template. Works at any time.',
 					},
 					{
 						name: 'Send Text',
 						value: 'sendText',
-						action: 'Send a text',
+						action: 'Send text',
 						description:
-							"Works only within 24 hours of the customer's last message. After that, send a template.",
+							"Send a text message. Works only within 24 hours of the customer's last message. After that, send a template.",
 					},
 				],
 			},
@@ -219,9 +219,9 @@ export class Haiya implements INodeType {
 				required: true,
 				displayOptions: { show: { resource: ['message'], sendTo: ['phone'] } },
 				default: '',
-				placeholder: 'e.g. 254722555046',
+				placeholder: 'e.g. 254700000000',
 				description:
-					"The customer's full phone number with the country code, such as 254722555046. Not 0722555046, and not 722555046.",
+					"The customer's full phone number with the country code, such as 254700000000. Not 0700000000, and not 700000000.",
 			},
 			{
 				displayName: 'To',

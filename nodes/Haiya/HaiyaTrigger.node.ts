@@ -15,6 +15,7 @@ import { signatureMatches } from './shared/signature';
 const SUBSCRIPTIONS = '/connect/v1/subscriptions';
 const SUBSCRIPTION_TYPE = 'business-event-subscriptions';
 const NAME_MAX = 60;
+const TEST_SUFFIX = ' (test)';
 
 /**
  * The workflow's subscriptions in Haiya, by webhook URL. A live workflow and a test run have
@@ -126,11 +127,14 @@ export class HaiyaTrigger implements INodeType {
 
 			async create(this: IHookFunctions): Promise<boolean> {
 				const url = this.getNodeWebhookUrl('default') as string;
+				// A test run in the editor has its own destination next to the live one.
+				const suffix = this.getActivationMode() === 'manual' ? TEST_SUFFIX : '';
 				// Counted in characters, as Haiya does, so an emoji is never cut in half.
-				const name = [...`n8n: ${this.getWorkflow().name ?? ''}`]
-					.slice(0, NAME_MAX)
+				const start = [...`n8n: ${this.getWorkflow().name ?? ''}`]
+					.slice(0, NAME_MAX - suffix.length)
 					.join('')
 					.trim();
+				const name = `${start}${suffix}`;
 				const { data, meta } = await haiyaRequest.call(this, 'POST', SUBSCRIPTIONS, {
 					body: {
 						data: {
@@ -144,7 +148,7 @@ export class HaiyaTrigger implements INodeType {
 				if (!id || !signingKey) {
 					throw new NodeOperationError(
 						this.getNode(),
-						'Haiya answered without a signing key. Try again, and check the base URL in your Haiya credential.',
+						"Haiya answered without a signing key. Try again, and check the 'Base URL' in your Haiya credential.",
 					);
 				}
 				storeSubscriptions(this, { ...storedSubscriptions(this), [url]: { id, signingKey } });

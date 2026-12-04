@@ -84,7 +84,7 @@ export const GONE: Answer = {
 
 /** Answers that are not Haiya's, as a wrong base URL would give. */
 export const NOT_HAIYA =
-	'This address did not answer like the Haiya API. Check the base URL in your Haiya credential.';
+	"This address did not answer like the Haiya API. Check the 'Base URL' in your Haiya credential.";
 
 /** GET /connect/v1/me, for a workspace with these numbers. */
 export function connection(...numbers: IDataObject[]): Answer {
@@ -98,7 +98,7 @@ export function connection(...numbers: IDataObject[]): Answer {
 export const SHOP: IDataObject = {
 	phoneNumberId: '106540352242922',
 	wabaId: '102290129340398',
-	displayPhoneNumber: '+254700000001',
+	displayPhoneNumber: '+254700000000',
 	name: 'Baobab Books',
 	active: true,
 };
