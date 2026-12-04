@@ -9,10 +9,11 @@ import type {
 } from 'n8n-workflow';
 import { NodeApiError, NodeConnectionTypes, NodeOperationError } from 'n8n-workflow';
 
-import { haiyaRequest } from './shared/client';
+import { haiyaRequest, haiyaResponse, isNotFound, notHaiyaError } from './shared/client';
 import { signatureMatches } from './shared/signature';
 
 const SUBSCRIPTIONS = '/connect/v1/subscriptions';
+const SUBSCRIPTION_TYPE = 'business-event-subscriptions';
 const NAME_MAX = 60;
 
 /**
@@ -21,6 +22,23 @@ const NAME_MAX = 60;
  */
 type Subscriptions = Record<string, { id: string; signingKey: string } | undefined>;
 
+/** A subscription as Haiya answers it. */
+interface SubscriptionAttributes {
+	url: string;
+	events: string[];
+	active: boolean;
+	/** `breaker` when Haiya switched it off after a week of failed deliveries. */
+	disabledReason?: string | null;
+	/** The last four characters of the key Haiya signs with now. */
+	signingKeyHint?: string;
+}
+
+function attributesOf(answer: IDataObject): SubscriptionAttributes | undefined {
+	const data = answer.data as { type?: string; attributes?: SubscriptionAttributes } | undefined;
+	const attributes = data?.type === SUBSCRIPTION_TYPE ? data.attributes : undefined;
+	return Array.isArray(attributes?.events) ? attributes : undefined;
+}
+
 function storedSubscriptions(context: IHookFunctions | IWebhookFunctions): Subscriptions {
 	return (context.getWorkflowStaticData('node').subscriptions ?? {}) as Subscriptions;
 }
@@ -28,10 +46,6 @@ function storedSubscriptions(context: IHookFunctions | IWebhookFunctions): Subsc
 /** Replaces the whole map: n8n saves static data only when one of its own members is set. */
 function storeSubscriptions(context: IHookFunctions, subscriptions: Subscriptions): void {
 	context.getWorkflowStaticData('node').subscriptions = subscriptions as IDataObject;
-}
-
-function isGone(error: unknown): boolean {
-	return error instanceof NodeApiError && error.httpCode === '404';
 }
 
 function sameEvents(a: string[], b: string[]): boolean {
@@ -88,20 +102,26 @@ export class HaiyaTrigger implements INodeType {
 				const stored = storedSubscriptions(this)[url];
 				// Without the key no delivery could be checked. Creating again gives a new one.
 				if (!stored?.id || !stored.signingKey) return false;
+				let answer: IDataObject;
 				try {
-					const { data } = await haiyaRequest.call(this, 'GET', `${SUBSCRIPTIONS}/${stored.id}`);
-					const { attributes } = data as {
-						attributes: { url: string; events: string[]; active: boolean };
-					};
-					return (
-						attributes.active &&
-						attributes.url === url &&
-						sameEvents(attributes.events, this.getNodeParameter('events') as string[])
-					);
+					answer = await haiyaRequest.call(this, 'GET', `${SUBSCRIPTIONS}/${stored.id}`);
 				} catch (error) {
-					if (isGone(error)) return false;
+					if (isNotFound(error)) return false;
 					throw new NodeApiError(this.getNode(), error as JsonObject);
 				}
+				const attributes = attributesOf(answer);
+				if (!attributes) throw notHaiyaError(this.getNode());
+				// Creating again switches a subscription back on. That mends one Haiya switched off
+				// after failed deliveries, but n8n also asks this each time it starts, and a restart
+				// must not undo the owner's choice to switch it off in Haiya.
+				if (!attributes.active) return attributes.disabledReason !== 'breaker';
+				// With another key in use, every delivery would be refused. Older servers send no hint.
+				const { signingKeyHint } = attributes;
+				if (signingKeyHint && signingKeyHint !== stored.signingKey.slice(-4)) return false;
+				return (
+					attributes.url === url &&
+					sameEvents(attributes.events, this.getNodeParameter('events') as string[])
+				);
 			},
 
 			async create(this: IHookFunctions): Promise<boolean> {
@@ -114,7 +134,7 @@ export class HaiyaTrigger implements INodeType {
 				const { data, meta } = await haiyaRequest.call(this, 'POST', SUBSCRIPTIONS, {
 					body: {
 						data: {
-							type: 'business-event-subscriptions',
+							type: SUBSCRIPTION_TYPE,
 							attributes: { name, url, events: this.getNodeParameter('events') as string[] },
 						},
 					},
@@ -136,9 +156,11 @@ export class HaiyaTrigger implements INodeType {
 				const { [url]: stored, ...others } = storedSubscriptions(this);
 				if (!stored) return true;
 				try {
-					await haiyaRequest.call(this, 'DELETE', `${SUBSCRIPTIONS}/${stored.id}`);
+					const path = `${SUBSCRIPTIONS}/${stored.id}`;
+					const { statusCode } = await haiyaResponse.call(this, 'DELETE', path);
+					if (statusCode !== 204) throw notHaiyaError(this.getNode());
 				} catch (error) {
-					if (!isGone(error)) throw new NodeApiError(this.getNode(), error as JsonObject);
+					if (!isNotFound(error)) throw new NodeApiError(this.getNode(), error as JsonObject);
 				}
 				storeSubscriptions(this, others);
 				return true;

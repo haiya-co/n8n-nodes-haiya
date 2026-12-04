@@ -5,13 +5,19 @@ import { describe, expect, it } from 'vitest';
 
 import { HaiyaTrigger } from '../nodes/Haiya/HaiyaTrigger.node';
 import type { Answer } from './fakes';
-import { baseContext, refusal, subscription } from './fakes';
+import { baseContext, GONE, NOT_HAIYA, refusal, subscription } from './fakes';
 
 const LIVE = 'https://n8n.example.com/webhook/6f1c/webhook';
 const TEST = 'https://n8n.example.com/webhook-test/6f1c/webhook';
 const EVENTS = ['payment.received', 'order.placed'];
 const LIVE_ENTRY = { id: 'sub_live', signingKey: 'live signing key' };
 const TEST_ENTRY = { id: 'sub_test', signingKey: 'test signing key' };
+
+const OTHER_404S: Array<[string, unknown]> = [
+	['a web page', '<html>Not found</html>'],
+	['other JSON', { message: 'Not found' }],
+	['another code', { errors: [{ status: '404', code: 'route_missing', title: 'Not found' }] }],
+];
 
 const trigger = new HaiyaTrigger();
 const { checkExists, create, delete: remove } = trigger.webhookMethods.default;
@@ -84,8 +90,9 @@ describe('checkExists', () => {
 	});
 
 	it.each([
-		['gone', refusal(404, 'not_found', 'Not found')],
-		['switched off', live({ active: false })],
+		['gone', GONE],
+		['switched off by Haiya', live({ active: false, disabledReason: 'breaker' })],
+		['signed with another key by now', live({ signingKeyHint: 'f00d' })],
 		['for another URL', live({ url: TEST })],
 		['for fewer events', live({ events: ['payment.received'] })],
 		['for more events', live({ events: [...EVENTS, 'form.completed'] })],
@@ -93,6 +100,41 @@ describe('checkExists', () => {
 	])('is false when the subscription is %s', async (_case, answer) => {
 		const { context } = hook({ stored: { [LIVE]: LIVE_ENTRY }, answers: [answer] });
 		expect(await checkExists.call(context)).toBe(false);
+	});
+
+	it('is true when the signing key is still the stored one', async () => {
+		const { context } = hook({
+			stored: { [LIVE]: LIVE_ENTRY },
+			answers: [live({ signingKeyHint: LIVE_ENTRY.signingKey.slice(-4) })],
+		});
+		expect(await checkExists.call(context)).toBe(true);
+	});
+
+	it.each([null, undefined])(
+		'is true when the owner switched it off in Haiya (disabledReason %s)',
+		async (disabledReason) => {
+			const { context, requests } = hook({
+				stored: { [LIVE]: LIVE_ENTRY },
+				answers: [live({ active: false, disabledReason })],
+			});
+			expect(await checkExists.call(context)).toBe(true);
+			expect(requests).toHaveLength(1);
+		},
+	);
+
+	it.each([
+		['nothing', undefined],
+		['an empty object', {}],
+		['other JSON', { data: { id: '7' }, ok: true }],
+		['JSON without the events', subscription('sub_live', { url: LIVE, active: true })],
+	])('says the base URL is wrong when the answer is %s', async (_case, body) => {
+		const { context } = hook({ stored: { [LIVE]: LIVE_ENTRY }, answers: [{ status: 200, body }] });
+		await expect(checkExists.call(context)).rejects.toThrow(NOT_HAIYA);
+	});
+
+	it.each(OTHER_404S)("throws on a 404 that is not Haiya's: %s", async (_case, body) => {
+		const { context } = hook({ stored: { [LIVE]: LIVE_ENTRY }, answers: [{ status: 404, body }] });
+		await expect(checkExists.call(context)).rejects.toBeInstanceOf(NodeApiError);
 	});
 
 	it('throws when the key is refused', async () => {
@@ -174,7 +216,7 @@ describe('create', () => {
 describe('delete', () => {
 	it.each([
 		['204', { status: 204 }],
-		['404', refusal(404, 'not_found', 'Not found')],
+		['404', GONE],
 	])('removes the entry on %s', async (_case, answer) => {
 		const { context, requests, staticData, saved } = hook({
 			stored: { [LIVE]: LIVE_ENTRY },
@@ -189,9 +231,14 @@ describe('delete', () => {
 		expect(saved()).toBe(true);
 	});
 
-	it.each([
+	it.each<[string, Answer | Error]>([
 		['a server error', { status: 500, body: { errors: [{ title: 'Internal server error' }] } }],
 		['no connection', new Error('socket hang up')],
+		['200 with an empty object', { status: 200, body: {} }],
+		['200 with nothing', { status: 200 }],
+		...OTHER_404S.map(
+			([name, body]) => [`a 404 with ${name}`, { status: 404, body }] as [string, Answer],
+		),
 	])('throws and keeps the entry on %s', async (_case, answer) => {
 		const { context, staticData } = hook({ stored: { [LIVE]: LIVE_ENTRY }, answers: [answer] });
 		await expect(remove.call(context)).rejects.toBeInstanceOf(NodeApiError);

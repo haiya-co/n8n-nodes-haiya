@@ -4,6 +4,7 @@ import type {
 	IHookFunctions,
 	IHttpRequestMethods,
 	ILoadOptionsFunctions,
+	INode,
 	JsonObject,
 } from 'n8n-workflow';
 import { NodeApiError } from 'n8n-workflow';
@@ -11,28 +12,57 @@ import { NodeApiError } from 'n8n-workflow';
 /** The version in Haiya's /whatsapp paths. */
 export const GRAPH_VERSION = 'v27.0';
 
-interface FullResponse {
-	statusCode: number;
-	body: unknown;
+type Context = IExecuteFunctions | IHookFunctions | ILoadOptionsFunctions;
+
+interface RequestOptions {
+	body?: IDataObject;
+	qs?: IDataObject;
+	headers?: IDataObject;
 }
 
 /** Haiya's two error shapes: Meta's on /whatsapp, JSON:API on /connect. */
 interface Refusal {
 	error?: { message?: string; error_data?: { details?: string } };
-	errors?: Array<{ detail?: string }>;
+	errors?: Array<{ code?: string; detail?: string }>;
+}
+
+/** For an answer that is not Haiya's, such as a web page: the base URL is probably wrong. */
+export function notHaiyaError(node: INode): NodeApiError {
+	const message =
+		'This address did not answer like the Haiya API. Check the base URL in your Haiya credential.';
+	return new NodeApiError(node, {}, { message });
+}
+
+/** Whether Haiya itself said there is no such thing. Another server's 404 does not count. */
+export function isNotFound(error: unknown): boolean {
+	return (
+		error instanceof NodeApiError &&
+		error.httpCode === '404' &&
+		error.context.haiyaCode === 'not_found'
+	);
 }
 
 /** Calls Haiya with the node's credential. A refusal throws a NodeApiError with Haiya's own sentence. */
 export async function haiyaRequest(
-	this: IExecuteFunctions | IHookFunctions | ILoadOptionsFunctions,
+	this: Context,
 	method: IHttpRequestMethods,
 	path: string,
-	options: { body?: IDataObject; qs?: IDataObject; headers?: IDataObject } = {},
+	options: RequestOptions = {},
 ): Promise<IDataObject> {
+	return (await haiyaResponse.call(this, method, path, options)).body;
+}
+
+/** `haiyaRequest`, for a caller that also needs the status. The body of a 204 is an empty object. */
+export async function haiyaResponse(
+	this: Context,
+	method: IHttpRequestMethods,
+	path: string,
+	options: RequestOptions = {},
+): Promise<{ statusCode: number; body: IDataObject }> {
 	const { baseUrl } = await this.getCredentials<{ baseUrl: string }>('haiyaApi');
 	const mediaType = path.startsWith('/connect/') ? 'application/vnd.api+json' : 'application/json';
 
-	let response: FullResponse;
+	let response: { statusCode: number; body: unknown };
 	try {
 		response = (await this.helpers.httpRequestWithAuthentication.call(this, 'haiyaApi', {
 			method,
@@ -42,7 +72,7 @@ export async function haiyaRequest(
 			body: options.body,
 			returnFullResponse: true,
 			ignoreHttpStatusErrors: true,
-		})) as FullResponse;
+		})) as typeof response;
 	} catch (error) {
 		// Only the message and code: the error itself holds the request, with the API key in it.
 		const { message, code } = error as { message: string; code?: string };
@@ -54,7 +84,7 @@ export async function haiyaRequest(
 	if (statusCode < 200 || statusCode > 299) {
 		const { error, errors } = (isObject ? body : {}) as Refusal;
 		const details = error?.error_data?.details ?? errors?.[0]?.detail;
-		throw new NodeApiError(
+		const refusal = new NodeApiError(
 			this.getNode(),
 			{},
 			{
@@ -63,16 +93,10 @@ export async function haiyaRequest(
 				description: details ? error?.message : undefined,
 			},
 		);
+		refusal.context.haiyaCode = errors?.[0]?.code;
+		throw refusal;
 	}
-	if (body && !isObject) {
-		throw new NodeApiError(
-			this.getNode(),
-			{},
-			{
-				message:
-					'This address did not answer like the Haiya API. Check the base URL in your Haiya credential.',
-			},
-		);
-	}
-	return isObject ? (body as IDataObject) : {};
+	if (statusCode === 204) return { statusCode, body: {} };
+	if (!isObject) throw notHaiyaError(this.getNode());
+	return { statusCode, body: body as IDataObject };
 }

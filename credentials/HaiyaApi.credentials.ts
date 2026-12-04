@@ -67,6 +67,17 @@ export class HaiyaApi implements ICredentialType {
 						'Haiya refused this key. Check that your workspace is active and that its plan includes webhooks.',
 				},
 			},
-		],
+			{
+				// Fails when the answer has no `data.type`: a web page, or another service's JSON.
+				type: 'responseSuccessBody',
+				properties: {
+					key: 'data.type',
+					value: undefined,
+					message:
+						'This address did not answer like the Haiya API. Check the base URL in your Haiya credential.',
+				},
+			},
+			// n8n's type allows one kind of rule per test; n8n itself reads each rule by its kind.
+		] as ICredentialTestRequest['rules'],
 	};
 }

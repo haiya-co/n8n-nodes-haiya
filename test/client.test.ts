@@ -4,7 +4,7 @@ import { describe, expect, it } from 'vitest';
 
 import { GRAPH_VERSION, haiyaRequest } from '../nodes/Haiya/shared/client';
 import type { Answer } from './fakes';
-import { API_KEY, baseContext, refusal } from './fakes';
+import { API_KEY, baseContext, NOT_HAIYA, refusal } from './fakes';
 
 function setup(answers: Array<Answer | Error>, baseUrl?: string) {
 	const { requests, context } = baseContext(answers, baseUrl);
@@ -143,11 +143,12 @@ describe('haiyaRequest', () => {
 		expect(error.message).toMatch(/gateway/i);
 	});
 
-	it('says when the base URL is not Haiya', async () => {
-		const error = await failure({ status: 200, body: '<html>A web page</html>' });
-		expect(error.message).toBe(
-			'This address did not answer like the Haiya API. Check the base URL in your Haiya credential.',
-		);
+	it.each([
+		['a web page', '<html>A web page</html>'],
+		['nothing', undefined],
+	])('says when the base URL is not Haiya: it answers 200 with %s', async (_case, body) => {
+		const error = await failure({ status: 200, body });
+		expect(error.message).toBe(NOT_HAIYA);
 	});
 
 	it('reports a connection failure without the request it was part of', async () => {

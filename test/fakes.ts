@@ -75,3 +75,13 @@ export function subscription(
 		...(signingKey ? { meta: { signingKey } } : {}),
 	};
 }
+
+/** Haiya's 404 on /connect: a code and a title, no sentence. */
+export const GONE: Answer = {
+	status: 404,
+	body: { errors: [{ status: '404', code: 'not_found', title: 'Not found' }] },
+};
+
+/** Answers that are not Haiya's, as a wrong base URL would give. */
+export const NOT_HAIYA =
+	'This address did not answer like the Haiya API. Check the base URL in your Haiya credential.';
