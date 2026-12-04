@@ -240,6 +240,47 @@ describe('sending', () => {
 	});
 });
 
+describe('a value that would go wrong unseen', () => {
+	it('sends a key in another script as a header can hold it', async () => {
+		const { requests } = await output({ ...TEXT, options: { idempotencyKey: 'ትዕዛዝ-1' } }, [
+			sent('m1'),
+		]);
+		expect(requests[0].headers?.['Idempotency-Key']).toBe(encodeURIComponent('ትዕዛዝ-1'));
+	});
+
+	const template = { __rl: true, mode: 'list', value: 'thank_you|en' };
+	const button = (position: unknown) => ({
+		...FROM,
+		to: '254722555046',
+		template,
+		urlButton: { button: { position, value: 'orders/1042' } },
+	});
+
+	it('takes a URL button position that an expression gave as text', async () => {
+		const { requests } = await output(button('2'), [sent('m1')]);
+		expect(requests[0].body).toMatchObject({ template: { components: [{ index: '1' }] } });
+	});
+
+	it.each([undefined, null, '', 'second'])(
+		'sends nothing when the position is %j',
+		async (position) => {
+			const { requests, error } = await failure(button(position), []);
+			expect(error.message).toMatch(/whole number from 1 to 10/);
+			expect(requests).toEqual([]);
+		},
+	);
+
+	it('sends nothing to a phone number with decimals', async () => {
+		const { requests, error } = await failure(
+			[TEXT, { ...TEXT, to: 254722555046.5 }],
+			[sent('m1')],
+		);
+		expect(error.message).toMatch(/^This is not a phone number/);
+		expect(error.context.itemIndex).toBe(1);
+		expect(requests).toHaveLength(1);
+	});
+});
+
 describe('when an item fails', () => {
 	const three = [TEXT, TEXT, TEXT];
 	const answers = () => [
@@ -348,18 +389,55 @@ describe('Template → Get Many', () => {
 		expect(requests[1].qs).toEqual({ status: 'APPROVED', limit: 50 });
 	});
 
-	it('pairs the templates with the item they were read for', async () => {
-		const { items } = await output(
-			[GET_MANY, GET_MANY],
-			[connection(SHOP), templatePage(['thank_you']), connection({ ...SHOP, wabaId: null })],
+	it('gives a template once for each of its languages', async () => {
+		const { items } = await output(GET_MANY, [
+			connection(SHOP),
+			templatePage(['thank_you', 'thank_you|sw']),
+		]);
+		expect(items.map(({ json }) => [json.name, json.language])).toEqual([
+			['thank_you', 'en'],
+			['thank_you', 'sw'],
+		]);
+	});
+
+	it('reads the numbers once for all items, and pairs each answer with its item', async () => {
+		const other = { ...SHOP, phoneNumberId: '2', wabaId: '22' };
+		const unconnected = { ...SHOP, phoneNumberId: '3', wabaId: null };
+		const from = (value: string) => ({
+			...GET_MANY,
+			fromNumber: { __rl: true, mode: 'id', value },
+		});
+		const { requests, items } = await output(
+			[GET_MANY, from('2'), from('3')],
+			[connection(SHOP, other, unconnected), templatePage(['thank_you']), templatePage(['sale'])],
 			{ continueOnFail: true },
 		);
 		expect(items).toMatchObject([
 			{ json: { name: 'thank_you' }, pairedItem: { item: 0 } },
+			{ json: { name: 'sale' }, pairedItem: { item: 1 } },
 			{
 				json: { error: "This number isn't connected to WhatsApp yet." },
-				pairedItem: { item: 1 },
+				pairedItem: { item: 2 },
 			},
+		]);
+		expect(requests.map(({ url }) => url)).toEqual([
+			'https://api.haiya.co/connect/v1/me',
+			TEMPLATES,
+			'https://api.haiya.co/whatsapp/v27.0/22/message_templates',
+		]);
+	});
+
+	it('reads the numbers again in the next run, and after a failure', async () => {
+		const first = await output(GET_MANY, [connection(SHOP), templatePage([])]);
+		const next = await output(
+			[GET_MANY, GET_MANY],
+			[new Error('socket hang up'), connection(SHOP), templatePage(['thank_you'])],
+			{ continueOnFail: true },
+		);
+		expect(first.requests[0].url).toBe(next.requests[0].url);
+		expect(next.items).toMatchObject([
+			{ json: { error: 'socket hang up' } },
+			{ json: { name: 'thank_you' } },
 		]);
 	});
 });

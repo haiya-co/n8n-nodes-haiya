@@ -16,7 +16,7 @@ const PAGE_SIZE = 100;
 type Context = IExecuteFunctions | ILoadOptionsFunctions;
 
 /** A WhatsApp number as GET /connect/v1/me lists it. */
-interface WhatsAppNumber {
+export interface WhatsAppNumber {
 	phoneNumberId: string;
 	/** Its WhatsApp account. Empty until the number is connected. */
 	wabaId: string | null;
@@ -31,7 +31,7 @@ interface TemplatePage {
 	after?: string;
 }
 
-async function numbers(this: Context): Promise<WhatsAppNumber[]> {
+export async function readNumbers(this: Context): Promise<WhatsAppNumber[]> {
 	const { data } = await haiyaRequest.call(this, 'GET', '/connect/v1/me');
 	const list = (data as { attributes?: { numbers?: WhatsAppNumber[] } } | undefined)?.attributes
 		?.numbers;
@@ -66,28 +66,28 @@ async function templatePage(
 	};
 }
 
-async function wabaIdOf(this: Context, phoneNumberId: string): Promise<string> {
-	const number = (await numbers.call(this)).find((n) => n.phoneNumberId === phoneNumberId);
+/** The WhatsApp account of one of the workspace's numbers. */
+export function wabaIdOf(node: INode, numbers: WhatsAppNumber[], phoneNumberId: string): string {
+	const number = numbers.find((n) => n.phoneNumberId === phoneNumberId);
 	if (!number) {
 		throw new NodeOperationError(
-			this.getNode(),
+			node,
 			`Your Haiya workspace has no WhatsApp number with the ID ${phoneNumberId}.`,
 			{ description: 'Choose the number from the list in From Number.' },
 		);
 	}
 	if (!number.wabaId) {
-		throw new NodeOperationError(this.getNode(), "This number isn't connected to WhatsApp yet.");
+		throw new NodeOperationError(node, "This number isn't connected to WhatsApp yet.");
 	}
 	return number.wabaId;
 }
 
-/** The approved templates a number can send, at most `limit` of them. */
+/** The approved templates on a WhatsApp account, at most `limit` of them. */
 export async function approvedTemplates(
 	this: Context,
-	phoneNumberId: string,
+	wabaId: string,
 	limit: number,
 ): Promise<IDataObject[]> {
-	const wabaId = await wabaIdOf.call(this, phoneNumberId);
 	const found: IDataObject[] = [];
 	let after: string | undefined;
 	do {
@@ -109,7 +109,7 @@ export async function searchNumbers(
 	const comparable = (text: string) => text.toLowerCase().replace(/\s/g, '');
 	const wanted = comparable(filter ?? '');
 	return {
-		results: (await numbers.call(this))
+		results: (await readNumbers.call(this))
 			.filter(({ active }) => active)
 			.map(({ name, displayPhoneNumber, phoneNumberId }) => ({
 				name: name ? `${name} (${displayPhoneNumber})` : displayPhoneNumber,
@@ -131,7 +131,8 @@ export async function searchTemplates(
 	} catch {
 		// An expression on data that the editor does not have yet. The same as no number.
 	}
-	const wabaId = await wabaIdOf.call(this, phoneNumberIdFrom(this.getNode(), fromNumber));
+	const phoneNumberId = phoneNumberIdFrom(this.getNode(), fromNumber);
+	const wabaId = wabaIdOf(this.getNode(), await readNumbers.call(this), phoneNumberId);
 	const { templates, after } = await templatePage.call(this, wabaId, {
 		limit: PAGE_SIZE,
 		name: filter?.trim() || undefined,

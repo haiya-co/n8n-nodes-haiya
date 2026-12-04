@@ -3,6 +3,9 @@ import type { IDataObject } from 'n8n-workflow';
 /** Who a message goes to: a phone number, or a customer's ID in Haiya. */
 export type Recipient = { to: string } | { recipient: string };
 
+/** Haiya's limit on the Idempotency-Key header. */
+const KEY_MAX = 255;
+
 type MediaType = 'image' | 'document' | 'video' | 'audio';
 
 interface Media {
@@ -27,17 +30,58 @@ export function asText(value: unknown): string {
 	return value === null || value === undefined ? '' : String(value);
 }
 
-/** Haiya reads phone numbers with or without +, spaces, dashes and brackets, so they can stay. */
-export function recipientFrom(kind: 'phone' | 'customer', value: unknown): Recipient {
+/**
+ * A phone number as Haiya can read it. Haiya ignores spaces, dashes, brackets and dots, so they can
+ * stay, but a decimal point must not: "254722555046.0" from a spreadsheet would become the number
+ * of somebody else, 2547225550460.
+ */
+function phoneFrom(value: unknown): string {
 	const text = asText(value).trim();
-	if (kind === 'customer') {
-		if (text) return { recipient: text };
+	if (!text) throw new Error('This item has no phone number to send to.');
+
+	const wrong = new Error(
+		'This is not a phone number: check the To field. Use the full number with the country code, for example 254722555046.',
+	);
+	if (typeof value === 'number' && !(Number.isSafeInteger(value) && value > 0)) throw wrong;
+
+	const bare = text.replace(/[\s()-]/g, '');
+	if (!/^\+?[\d.]*\.\d+$/.test(bare)) return text; // No dot to judge. Haiya checks the rest.
+	const groups = bare.replace(/^(\+|00)/, '').split('.');
+	const last = groups[groups.length - 1];
+	const oneDot = groups.length === 2;
+	// Ten digits before the first dot are a full number, so that dot is a decimal point.
+	const grouped = groups[0].length < 10 && last.length >= (oneDot ? 3 : 2);
+	const zeroDecimals = oneDot && /^0+$/.test(last);
+	// Both: a short number with decimals, or a longer one that ends in 000. Neither: a fraction.
+	if (grouped === zeroDecimals) throw wrong;
+	return grouped ? text : text.slice(0, text.lastIndexOf('.'));
+}
+
+export function recipientFrom(kind: 'phone' | 'customer', value: unknown): Recipient {
+	if (kind === 'phone') return { to: phoneFrom(value) };
+	const recipient = asText(value).trim();
+	if (recipient) return { recipient };
+	throw new Error(
+		'This item has no customer ID. A lead added by hand has none until the customer writes to you.',
+	);
+}
+
+/**
+ * The Idempotency-Key header, empty for none. A header holds only ASCII safely, so a key in another
+ * script is percent-encoded: different keys stay different, and a key always gives the same header.
+ */
+export function idempotencyKeyFrom(value: unknown): string {
+	const typed = asText(value).trim();
+	if (/\p{Surrogate}/u.test(typed)) {
+		throw new Error('The Idempotency Key has a broken character. Use letters and digits.');
+	}
+	const key = /^[\x20-\x7e]*$/.test(typed) ? typed : encodeURIComponent(typed);
+	if (key.length > KEY_MAX) {
 		throw new Error(
-			'This item has no customer ID. A lead added by hand has none until the customer writes to you.',
+			`The Idempotency Key is too long. It can have ${KEY_MAX} characters, and a letter outside plain English counts as 6 or more.`,
 		);
 	}
-	if (text) return { to: text };
-	throw new Error('This item has no phone number to send to.');
+	return key;
 }
 
 /** Reads the Template field: `name|language`. A language never has a `|`, a name may. */
@@ -89,11 +133,15 @@ export function templateBody(r: Recipient, t: Template): IDataObject {
 		});
 	}
 	if (t.urlButton) {
+		const { position, value } = t.urlButton;
+		if (!Number.isInteger(position) || position < 1 || position > 10) {
+			throw new Error('The Position of the URL button must be a whole number from 1 to 10.');
+		}
 		components.push({
 			type: 'button',
 			sub_type: 'url',
-			index: String(t.urlButton.position - 1),
-			parameters: [{ type: 'text', text: t.urlButton.value }],
+			index: String(position - 1),
+			parameters: [{ type: 'text', text: value }],
 		});
 	}
 	return message(r, 'template', {

@@ -103,12 +103,15 @@ export const SHOP: IDataObject = {
 	active: true,
 };
 
-/** One page of templates, as /whatsapp lists them. */
+/** One page of templates, as /whatsapp lists them. `name|language`, or a name alone for English. */
 export function templatePage(names: string[], after?: string): Answer {
 	return {
 		status: 200,
 		body: {
-			data: names.map((name) => ({ id: `id_${name}`, name, language: 'en', status: 'APPROVED' })),
+			data: names.map((given) => {
+				const [name, language = 'en'] = given.split('|');
+				return { id: `id_${given}`, name, language, status: 'APPROVED' };
+			}),
 			paging: { cursors: { before: 'MA', ...(after ? { after } : {}) } },
 		},
 	};

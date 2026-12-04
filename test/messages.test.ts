@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import {
+	idempotencyKeyFrom,
 	mediaBody,
 	recipientFrom,
 	templateBody,
@@ -29,6 +30,49 @@ describe('recipientFrom', () => {
 	it.each([null, undefined, '', '  '])('says when there is no phone number: %j', (value) => {
 		expect(() => recipientFrom('phone', value)).toThrow(
 			'This item has no phone number to send to.',
+		);
+	});
+
+	it.each([
+		['254722555046.0', '254722555046'],
+		['+254722555046.000', '+254722555046'],
+		['254 722 555 046.0', '254 722 555 046'],
+	])('drops the decimals of a whole number: %j', (value, to) => {
+		expect(recipientFrom('phone', value)).toStrictEqual({ to });
+	});
+
+	it.each([
+		'254.722.555.046',
+		'254.722.555.000',
+		'+33.6.12.34.56.00',
+		'+1.5551234567',
+		'254722555.046',
+		'00254722555.046',
+	])('keeps dots that group the digits: %j', (value) => {
+		expect(recipientFrom('phone', value)).toStrictEqual({ to: value });
+	});
+
+	it.each([
+		254722555046.5,
+		-254722555046,
+		0,
+		NaN,
+		Infinity,
+		1e21,
+		2.5e22,
+		'254722555046.5',
+		'+254722555046.50',
+		'254 722 555 046.5',
+		'254722555046.123',
+		'254.722.555.046.5',
+		'254.722.555.046.0',
+		'254722555046.0.0',
+		'254722555046.0.00',
+		// Either a short number with decimals, or a longer one that ends in 000.
+		'254722555.000',
+	])('refuses %j, which would be read as another number', (value) => {
+		expect(() => recipientFrom('phone', value)).toThrow(
+			'This is not a phone number: check the To field. Use the full number with the country code, for example 254722555046.',
 		);
 	});
 
@@ -162,6 +206,16 @@ describe('templateBody', () => {
 		});
 	});
 
+	it.each([undefined, null, NaN, 0, 11, 1.5, -1])(
+		'refuses %j as the position of the URL button',
+		(position) => {
+			const urlButton = { position: position as number, value: 'orders/1042' };
+			expect(() => templateBody(AMINA, { ...order, bodyValues: [], urlButton })).toThrow(
+				'The Position of the URL button must be a whole number from 1 to 10.',
+			);
+		},
+	);
+
 	it('has no components when there are no values', () => {
 		const body = templateBody(AMINA, { ...order, bodyValues: [] });
 		expect(body.template).toStrictEqual({ name: 'order_update', language: { code: 'en' } });
@@ -185,4 +239,44 @@ describe('templateFrom', () => {
 			);
 		},
 	);
+});
+
+describe('idempotencyKeyFrom', () => {
+	it.each([
+		[' order-1042 ', 'order-1042'],
+		['50% off/Amina #7', '50% off/Amina #7'],
+		[1043, '1043'],
+		[null, ''],
+		['  ', ''],
+	])('sends %j as typed, trimmed', (value, key) => {
+		expect(idempotencyKeyFrom(value)).toBe(key);
+	});
+
+	it.each(['طلب-١', 'ትዕዛዝ-1', '📦 1042', 'reçu 50%', 'two\nlines'])(
+		'encodes %j, which a header cannot hold',
+		(value) => {
+			const key = idempotencyKeyFrom(value);
+			expect(key).toMatch(/^[\x21-\x7e]+$/);
+			expect(decodeURIComponent(key)).toBe(value);
+			expect(idempotencyKeyFrom(value)).toBe(key);
+		},
+	);
+
+	it('keeps different keys different', () => {
+		expect(idempotencyKeyFrom('طلب-١')).not.toBe(idempotencyKeyFrom('طلب-٢'));
+	});
+
+	it('says when a key has half a character', () => {
+		expect(() => idempotencyKeyFrom('order \ud83d')).toThrow(
+			'The Idempotency Key has a broken character. Use letters and digits.',
+		);
+	});
+
+	it('says when a key is too long, encoded or not, and does not cut it', () => {
+		const tooLong = /^The Idempotency Key is too long\./;
+		expect(idempotencyKeyFrom('k'.repeat(255))).toHaveLength(255);
+		expect(() => idempotencyKeyFrom('k'.repeat(256))).toThrow(tooLong);
+		expect(idempotencyKeyFrom('ط'.repeat(42))).toHaveLength(252);
+		expect(() => idempotencyKeyFrom('ط'.repeat(43))).toThrow(tooLong);
+	});
 });

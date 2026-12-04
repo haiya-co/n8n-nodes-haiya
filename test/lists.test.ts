@@ -85,6 +85,14 @@ describe('searchTemplates', () => {
 		},
 	);
 
+	it('lists a template once for each of its languages', async () => {
+		const { context } = editor([connection(SHOP), templatePage(['thank_you', 'thank_you|sw'])]);
+		expect((await searchTemplates.call(context)).results).toEqual([
+			{ name: 'thank_you (en)', value: 'thank_you|en' },
+			{ name: 'thank_you (sw)', value: 'thank_you|sw' },
+		]);
+	});
+
 	it('searches by name and goes on from the page before', async () => {
 		const { context, requests } = editor([
 			connection(SHOP),

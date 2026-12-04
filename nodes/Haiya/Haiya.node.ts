@@ -8,14 +8,18 @@ import type {
 import { NodeApiError, NodeConnectionTypes, NodeOperationError } from 'n8n-workflow';
 
 import { GRAPH_VERSION, haiyaRequest } from './shared/client';
+import type { WhatsAppNumber } from './shared/lists';
 import {
 	approvedTemplates,
 	phoneNumberIdFrom,
+	readNumbers,
 	searchNumbers,
 	searchTemplates,
+	wabaIdOf,
 } from './shared/lists';
 import {
 	asText,
+	idempotencyKeyFrom,
 	mediaBody,
 	recipientFrom,
 	templateBody,
@@ -54,7 +58,7 @@ function messageBody(this: IExecuteFunctions, i: number): IDataObject {
 		value: unknown;
 	}>;
 	const urlButton = this.getNodeParameter('urlButton.button', i, null) as {
-		position: number;
+		position: unknown;
 		value: unknown;
 	} | null;
 	return templateBody(recipient, {
@@ -65,13 +69,17 @@ function messageBody(this: IExecuteFunctions, i: number): IDataObject {
 			value: asText(value),
 		})),
 		urlButton: urlButton
-			? { position: urlButton.position, value: asText(urlButton.value).trim() }
+			? { position: Number(urlButton.position), value: asText(urlButton.value).trim() }
 			: undefined,
 	});
 }
 
 /** What one item gives: the API's answer to its message, or the templates. */
-async function runItem(this: IExecuteFunctions, i: number): Promise<IDataObject[]> {
+async function runItem(
+	this: IExecuteFunctions,
+	i: number,
+	numbers: () => Promise<WhatsAppNumber[]>,
+): Promise<IDataObject[]> {
 	const phoneNumberId = phoneNumberIdFrom(
 		this.getNode(),
 		this.getNodeParameter('fromNumber', i, '', { extractValue: true }),
@@ -79,10 +87,11 @@ async function runItem(this: IExecuteFunctions, i: number): Promise<IDataObject[
 	if (this.getNodeParameter('resource', i) === 'template') {
 		const returnAll = this.getNodeParameter('returnAll', i) as boolean;
 		const limit = returnAll ? Infinity : (this.getNodeParameter('limit', i) as number);
-		return await approvedTemplates.call(this, phoneNumberId, limit);
+		const wabaId = wabaIdOf(this.getNode(), await numbers(), phoneNumberId);
+		return await approvedTemplates.call(this, wabaId, limit);
 	}
 	const path = `/whatsapp/${GRAPH_VERSION}/${encodeURIComponent(phoneNumberId)}/messages`;
-	const key = asText(this.getNodeParameter('options.idempotencyKey', i, '')).trim();
+	const key = idempotencyKeyFrom(this.getNodeParameter('options.idempotencyKey', i, ''));
 	const answer = await haiyaRequest.call(this, 'POST', path, {
 		body: messageBody.call(this, i),
 		headers: key ? { 'Idempotency-Key': key } : {},
@@ -211,7 +220,8 @@ export class Haiya implements INodeType {
 				displayOptions: { show: { resource: ['message'], sendTo: ['phone'] } },
 				default: '',
 				placeholder: 'e.g. 254722555046',
-				description: "The customer's phone number, starting with the country code",
+				description:
+					"The customer's full phone number with the country code, such as 254722555046. Not 0722555046, and not 722555046.",
 			},
 			{
 				displayName: 'To',
@@ -464,7 +474,7 @@ export class Haiya implements INodeType {
 						default: '',
 						placeholder: 'e.g. order-1042-ready',
 						description:
-							'Stops the same message from being sent twice. For 24 hours, a repeat with the same key is not sent: Haiya gives its first answer again. Use a different key for each message.',
+							'Stops a customer from getting the same message twice. Retry On Fail runs every item again, so without a key, customers who already have the message get it again. Use a different key for each item, such as its order number. For 24 hours Haiya repeats its first answer for a key, even a refusal, so use a new key to try again.',
 					},
 					{
 						displayName: 'Link Preview',
@@ -483,9 +493,12 @@ export class Haiya implements INodeType {
 
 	async execute(this: IExecuteFunctions): Promise<INodeExecutionData[][]> {
 		const output: INodeExecutionData[] = [];
+		// Read once for the whole run, which has one credential. A failed read is tried again.
+		let known: WhatsAppNumber[] | undefined;
+		const numbers = async () => (known ??= await readNumbers.call(this));
 		for (let i = 0; i < this.getInputData().length; i++) {
 			try {
-				for (const json of await runItem.call(this, i)) {
+				for (const json of await runItem.call(this, i, numbers)) {
 					output.push({ json, pairedItem: { item: i } });
 				}
 			} catch (error) {
