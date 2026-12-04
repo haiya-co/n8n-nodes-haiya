@@ -1,0 +1,18 @@
+{
+	"node": "n8n-nodes-haiya.haiya",
+	"nodeVersion": "1.0",
+	"codexVersion": "1.0",
+	"categories": ["Communication", "Sales"],
+	"resources": {
+		"credentialDocumentation": [
+			{
+				"url": "https://haiya.co/integrations/n8n/"
+			}
+		],
+		"primaryDocumentation": [
+			{
+				"url": "https://haiya.co/integrations/n8n/"
+			}
+		]
+	}
+}

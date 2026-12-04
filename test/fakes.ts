@@ -85,3 +85,39 @@ export const GONE: Answer = {
 /** Answers that are not Haiya's, as a wrong base URL would give. */
 export const NOT_HAIYA =
 	'This address did not answer like the Haiya API. Check the base URL in your Haiya credential.';
+
+/** GET /connect/v1/me, for a workspace with these numbers. */
+export function connection(...numbers: IDataObject[]): Answer {
+	return {
+		status: 200,
+		body: { data: { type: 'connections', id: 'key1', attributes: { keyName: 'n8n', numbers } } },
+	};
+}
+
+/** A connected number, as /connect/v1/me lists it. */
+export const SHOP: IDataObject = {
+	phoneNumberId: '106540352242922',
+	wabaId: '102290129340398',
+	displayPhoneNumber: '+254700000001',
+	name: 'Baobab Books',
+	active: true,
+};
+
+/** One page of templates, as /whatsapp lists them. */
+export function templatePage(names: string[], after?: string): Answer {
+	return {
+		status: 200,
+		body: {
+			data: names.map((name) => ({ id: `id_${name}`, name, language: 'en', status: 'APPROVED' })),
+			paging: { cursors: { before: 'MA', ...(after ? { after } : {}) } },
+		},
+	};
+}
+
+/** A refusal in Meta's shape, as /whatsapp answers it. */
+export function whatsappRefusal(code: number, message: string, details: string): Answer {
+	return {
+		status: 400,
+		body: { error: { message, type: 'OAuthException', code, error_data: { details } } },
+	};
+}

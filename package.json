@@ -41,6 +41,7 @@
 			"dist/credentials/HaiyaApi.credentials.js"
 		],
 		"nodes": [
+			"dist/nodes/Haiya/Haiya.node.js",
 			"dist/nodes/Haiya/HaiyaTrigger.node.js"
 		]
 	},
