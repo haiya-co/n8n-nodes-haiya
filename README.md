@@ -43,7 +43,7 @@ A key that receives events can't read or change your block list through Haiya's 
 
 Choose one or more events. When you publish the workflow, the node adds a destination for it in Haiya. When you unpublish the workflow, the node removes it. You don't paste any webhook URL.
 
-Haiya sends events only to a public https address. It can't reach an n8n that runs on `localhost` or a private network. If your n8n is behind a reverse proxy or a tunnel, set n8n's `WEBHOOK_URL` to its public address.
+Haiya sends events only to a public https address. It can't reach an n8n that runs on `localhost` or a private network. If your n8n is behind a reverse proxy or a tunnel, set n8n's `N8N_WEBHOOK_URL` to its public https address. Older n8n versions call it `WEBHOOK_URL`, and test runs in the editor need the new name.
 
 | Event | When it's sent | What `data` has |
 | --- | --- | --- |

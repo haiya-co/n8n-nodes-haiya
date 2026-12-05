@@ -127,6 +127,14 @@ export class HaiyaTrigger implements INodeType {
 
 			async create(this: IHookFunctions): Promise<boolean> {
 				const url = this.getNodeWebhookUrl('default') as string;
+				// Haiya sends events only to https. Behind a tunnel or proxy, n8n builds this address
+				// from N8N_WEBHOOK_URL, and test runs don't fall back to the older WEBHOOK_URL.
+				if (!url.startsWith('https://')) {
+					throw new NodeOperationError(
+						this.getNode(),
+						`Haiya sends events only to a public https address, and n8n's address for this workflow is ${url}. Set N8N_WEBHOOK_URL to your n8n's public https address and restart n8n.`,
+					);
+				}
 				// A test run in the editor has its own destination next to the live one.
 				const suffix = this.getActivationMode() === 'manual' ? TEST_SUFFIX : '';
 				// Counted in characters, as Haiya does, so an emoji is never cut in half.

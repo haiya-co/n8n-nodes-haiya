@@ -179,6 +179,16 @@ describe('create', () => {
 		expect(saved()).toBe(true);
 	});
 
+	it.each([
+		['a test run on localhost', 'http://localhost:5678/webhook-test/abc/webhook'],
+		['a live workflow without https', 'http://n8n.example.com/webhook/abc/webhook'],
+	])('names N8N_WEBHOOK_URL, without asking Haiya, for %s', async (_case, url) => {
+		const { context, requests, staticData } = hook({ url });
+		await expect(create.call(context)).rejects.toThrow(/N8N_WEBHOOK_URL/);
+		expect(requests).toEqual([]);
+		expect(staticData.subscriptions).toBeUndefined();
+	});
+
 	it('keeps the live entry when a test subscribes', async () => {
 		const { context, staticData } = hook({
 			url: TEST,
