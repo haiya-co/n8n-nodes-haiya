@@ -1,6 +1,6 @@
 {
 	"name": "n8n-nodes-haiya",
-	"version": "0.1.0",
+	"version": "1.0.0",
 	"description": "n8n nodes for Haiya: start workflows from leads, payments, orders and forms, and send WhatsApp messages",
 	"license": "MIT",
 	"homepage": "https://haiya.co/integrations/n8n/",
