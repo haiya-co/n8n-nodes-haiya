@@ -21,6 +21,8 @@ On a self-hosted n8n, as an owner or admin:
 2. Enter `n8n-nodes-haiya` as the npm package name.
 3. Accept the risks of community nodes and select **Install**.
 
+Until n8n has verified this package, n8n treats it as unverified. Recent n8n versions hide the install option for unverified packages: if you don't see **Install**, set `N8N_UNVERIFIED_PACKAGES_ENABLED=true` in n8n's environment and restart n8n.
+
 n8n's guide: [install a community node](https://docs.n8n.io/integrations/community-nodes/installation-and-management/gui-installation).
 
 n8n Cloud installs only community nodes that n8n has verified. This package will work there once n8n has verified it.
